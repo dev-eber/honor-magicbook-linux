@@ -1,0 +1,25 @@
+# Maintainer: dev-eber <dev-eber@users.noreply.github.com>
+pkgname=huawei-wmi-honor-magicbook-dkms
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Patched huawei-wmi for HONOR MagicBook hotkeys: platform profile, keyboard backlight, touchpad and refresh keys"
+arch=('x86_64')
+url="https://github.com/dev-eber/honor-magicbook-linux"
+license=('GPL-2.0-only')
+depends=('dkms' 'clang' 'lld')
+optdepends=(
+	'linux-cachyos-headers: headers for the CachyOS kernel'
+	'linux-headers: headers for the Arch kernel'
+)
+install="$pkgname.install"
+source=('huawei-wmi.c' 'Makefile' 'build.sh' 'dkms.conf')
+sha256sums=('698de07f264506d712895d5791bf3fbe3715fb6232a1961a9cdcf1c6423e0d1c' '512c0e2b47a23d86be8e5efea7df6a98043bd6712448e58be80037476771ba42' 'f9cabee4f88b9808bae3dc1cc9f2c6d6c7f7bc3520bbbda94595dbce31f2413a' 'cef2b1daa770c3a4d8270312fecb5f6a864e4fb51447bf14fd376bc159e00a47')
+options=('!strip')
+
+package() {
+	local src="$pkgdir/usr/src/$pkgname-$pkgver"
+
+	install -d "$src"
+	install -m644 huawei-wmi.c Makefile dkms.conf "$src/"
+	install -m755 build.sh "$src/"
+}

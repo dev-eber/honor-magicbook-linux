@@ -1,0 +1,262 @@
+From d7f7fd1c632b1806ff8e31879306cf9ca0a9f930 Mon Sep 17 00:00:00 2001
+From: Your Name <you@example.com>
+Date: Sun, 13 Dec 2026 08:11:53 +0300
+Subject: [PATCH 3/3] platform/x86: huawei-wmi: add keyboard backlight support
+
+HONOR MagicBook models expose the keyboard backlight through the HWMI
+commands \GKBM (0x1306, get mode) and \SKBM (0x1406, set mode). The EC
+uses four raw modes: off (0x02), low (0x03), high (0x04) and auto
+(0x10), which map to the three LED brightness levels 0, 1 and 2.
+
+Register a platform::kbd_backlight LED class device when the mode can
+be read. Two event styles exist across the series:
+
+  - the EC changes the mode itself and reports the new one through
+    0x2b1..0x2b4; the driver only updates the LED and emits
+    LED_BRIGHT_HW_CHANGED;
+
+  - the EC only reports the key press (0x2b5) and expects the OS to
+    switch the mode, as the vendor driver does on Windows; the driver
+    cycles off -> low -> high -> off through \SKBM.
+
+The second style is what HONOR MagicBook Pro (DRB-P, BIOS 3.04) uses;
+without it Fn+Space does nothing at all on those models.
+
+Tested on HONOR MagicBook Pro DRB-P: Fn+Space cycles the backlight and
+the LED class device reports the new brightness to userspace.
+
+Signed-off-by: Your Name <you@example.com>
+---
+ drivers/platform/x86/huawei-wmi.c | 167 ++++++++++++++++++++++++++++++
+ 1 file changed, 167 insertions(+)
+
+diff --git a/drivers/platform/x86/huawei-wmi.c b/drivers/platform/x86/huawei-wmi.c
+index 29048cc..0cbbd9b 100644
+--- a/drivers/platform/x86/huawei-wmi.c
++++ b/drivers/platform/x86/huawei-wmi.c
+@@ -42,6 +42,8 @@ enum {
+ 	MICMUTE_LED_SET			= 0x00000b04, /* \SMLS */
+ 	PERF_MODE_GET			= 0x00000e04, /* \STUB */
+ 	PERF_MODE_SET			= 0x00000f04, /* \STUB */
++	KBDLIGHT_MODE_GET		= 0x00001306, /* \GKBM */
++	KBDLIGHT_MODE_SET		= 0x00001406, /* \SKBM */
+ };
+ 
+ union hwmi_arg {
+@@ -68,6 +70,8 @@ struct huawei_wmi {
+ 
+ 	struct huawei_wmi_debug debug;
+ 	struct led_classdev cdev;
++	struct led_classdev kbd_cdev;
++	bool kbd_available;
+ 	struct device *dev;
+ 	struct device *pp_dev;
+ 
+@@ -76,6 +80,9 @@ struct huawei_wmi {
+ 
+ static struct huawei_wmi *huawei_wmi;
+ 
++static void huawei_wmi_kbd_cycle(struct huawei_wmi *huawei);
++static void huawei_wmi_kbd_event(struct huawei_wmi *huawei, int code);
++
+ static const struct key_entry huawei_wmi_keymap[] = {
+ 	{ KE_KEY,    0x281, { KEY_BRIGHTNESSDOWN } },
+ 	{ KE_KEY,    0x282, { KEY_BRIGHTNESSUP } },
+@@ -104,6 +111,13 @@ static const struct key_entry huawei_wmi_keymap[] = {
+ 	{ KE_IGNORE, 0x293, { KEY_KBDILLUMTOGGLE } },
+ 	{ KE_IGNORE, 0x294, { KEY_KBDILLUMUP } },
+ 	{ KE_IGNORE, 0x295, { KEY_KBDILLUMUP } },
++	// Keyboard backlight mode changed by the EC
++	{ KE_IGNORE, 0x2b1, { KEY_KBDILLUMTOGGLE } },
++	{ KE_IGNORE, 0x2b2, { KEY_KBDILLUMTOGGLE } },
++	{ KE_IGNORE, 0x2b3, { KEY_KBDILLUMTOGGLE } },
++	{ KE_IGNORE, 0x2b4, { KEY_KBDILLUMTOGGLE } },
++	// Keyboard backlight key: the EC leaves the mode switch to the OS
++	{ KE_KEY,    0x2b5, { KEY_KBDILLUMTOGGLE } },
+ 	// Ignore Ambient Light Sensoring
+ 	{ KE_KEY,    0x2c1, { KEY_RESERVED } },
+ 	{ KE_END,	 0 }
+@@ -837,6 +851,12 @@ static void huawei_wmi_process_key(struct input_dev *idev, int code)
+ 		kfree(response.pointer);
+ 	}
+ 
++	if (huawei_wmi->kbd_available && code >= 0x2b1 && code <= 0x2b4)
++		huawei_wmi_kbd_event(huawei_wmi, code);
++
++	if (huawei_wmi->kbd_available && code == 0x2b5)
++		huawei_wmi_kbd_cycle(huawei_wmi);
++
+ 	if (huawei_wmi->pp_dev &&
+ 	    (code == 0x2a0 || code == 0x2a1 || code == 0x2a8))
+ 		platform_profile_notify(huawei_wmi->pp_dev);
+@@ -900,6 +920,151 @@ static void huawei_wmi_input_exit(struct device *dev, const char *guid)
+ 	wmi_remove_notify_handler(guid);
+ }
+ 
++/* Keyboard backlight (\GKBM / \SKBM) */
++
++#define HWMI_KBD_MODE_OFF	0x02
++#define HWMI_KBD_MODE_LOW	0x03
++#define HWMI_KBD_MODE_HIGH	0x04
++#define HWMI_KBD_MODE_AUTO	0x10
++
++static int huawei_wmi_kbd_mode_to_brightness(u8 mode)
++{
++	switch (mode) {
++	case HWMI_KBD_MODE_OFF:
++		return 0;
++	case HWMI_KBD_MODE_LOW:
++	case HWMI_KBD_MODE_AUTO:
++		return 1;
++	case HWMI_KBD_MODE_HIGH:
++		return 2;
++	default:
++		return -EINVAL;
++	}
++}
++
++static int huawei_wmi_kbd_mode_get(u8 *mode)
++{
++	u8 ret[0x100] = { 0 };
++	int err;
++
++	err = huawei_wmi_cmd(KBDLIGHT_MODE_GET, ret, sizeof(ret));
++	if (err)
++		return err;
++
++	*mode = ret[1];
++	return 0;
++}
++
++static int huawei_wmi_kbd_mode_set(u8 mode)
++{
++	union hwmi_arg arg;
++
++	arg.cmd = KBDLIGHT_MODE_SET;
++	arg.args[2] = mode;
++	return huawei_wmi_cmd(arg.cmd, NULL, 0);
++}
++
++static enum led_brightness huawei_wmi_kbd_led_get(struct led_classdev *led_cdev)
++{
++	u8 mode;
++	int b;
++
++	if (huawei_wmi_kbd_mode_get(&mode))
++		return LED_OFF;
++
++	b = huawei_wmi_kbd_mode_to_brightness(mode);
++	return b < 0 ? LED_OFF : b;
++}
++
++static int huawei_wmi_kbd_led_set(struct led_classdev *led_cdev,
++				  enum led_brightness brightness)
++{
++	static const u8 modes[] = {
++		HWMI_KBD_MODE_OFF, HWMI_KBD_MODE_LOW, HWMI_KBD_MODE_HIGH,
++	};
++
++	if (brightness >= ARRAY_SIZE(modes))
++		return -EINVAL;
++
++	return huawei_wmi_kbd_mode_set(modes[brightness]);
++}
++
++static void huawei_wmi_kbd_notify(struct led_classdev *led_cdev, int brightness)
++{
++	mutex_lock(&led_cdev->led_access);
++	led_cdev->brightness = brightness;
++	mutex_unlock(&led_cdev->led_access);
++	led_classdev_notify_brightness_hw_changed(led_cdev, brightness);
++}
++
++/*
++ * Some models report the key press (0x2b5) but leave switching the mode to
++ * the OS, unlike the models that cycle the mode in the EC and report the
++ * new mode through 0x2b1..0x2b4.
++ */
++static void huawei_wmi_kbd_cycle(struct huawei_wmi *huawei)
++{
++	u8 mode;
++	u8 next;
++
++	if (huawei_wmi_kbd_mode_get(&mode))
++		return;
++
++	switch (mode) {
++	case HWMI_KBD_MODE_OFF:
++		next = HWMI_KBD_MODE_LOW;
++		break;
++	case HWMI_KBD_MODE_LOW:
++		next = HWMI_KBD_MODE_HIGH;
++		break;
++	default:
++		next = HWMI_KBD_MODE_OFF;
++		break;
++	}
++
++	if (huawei_wmi_kbd_mode_set(next))
++		return;
++
++	huawei_wmi_kbd_notify(&huawei->kbd_cdev,
++			      huawei_wmi_kbd_mode_to_brightness(next));
++}
++
++static void huawei_wmi_kbd_event(struct huawei_wmi *huawei, int code)
++{
++	static const u8 modes[] = {
++		HWMI_KBD_MODE_OFF, HWMI_KBD_MODE_LOW,
++		HWMI_KBD_MODE_HIGH, HWMI_KBD_MODE_AUTO,
++	};
++	int brightness;
++
++	brightness = huawei_wmi_kbd_mode_to_brightness(modes[code - 0x2b1]);
++	if (brightness < 0)
++		return;
++
++	huawei_wmi_kbd_notify(&huawei->kbd_cdev, brightness);
++}
++
++static void huawei_wmi_kbd_setup(struct device *dev)
++{
++	u8 mode;
++
++	huawei_wmi->kbd_available = false;
++
++	if (huawei_wmi_kbd_mode_get(&mode))
++		return;
++
++	huawei_wmi->kbd_cdev.name = "platform::kbd_backlight";
++	huawei_wmi->kbd_cdev.max_brightness = 2;
++	huawei_wmi->kbd_cdev.brightness_set_blocking = huawei_wmi_kbd_led_set;
++	huawei_wmi->kbd_cdev.brightness_get = huawei_wmi_kbd_led_get;
++	huawei_wmi->kbd_cdev.flags = LED_BRIGHT_HW_CHANGED;
++
++	if (devm_led_classdev_register(dev, &huawei_wmi->kbd_cdev))
++		return;
++
++	huawei_wmi->kbd_available = true;
++}
++
+ /* Platform profile (\STUB / 0x0E04 get, 0x0F04 set) */
+ 
+ static int huawei_wmi_pp_probe(void *drvdata, unsigned long *choices)
+@@ -1016,6 +1181,7 @@ static int huawei_wmi_probe(struct platform_device *pdev)
+ 		huawei_wmi_fn_lock_setup(&pdev->dev);
+ 		huawei_wmi_battery_setup(&pdev->dev);
+ 		huawei_wmi_pp_setup(&pdev->dev);
++		huawei_wmi_kbd_setup(&pdev->dev);
+ 		huawei_wmi_debugfs_setup(&pdev->dev);
+ 	}
+ 
+@@ -1035,6 +1201,7 @@ static void huawei_wmi_remove(struct platform_device *pdev)
+ 
+ 	if (wmi_has_guid(HWMI_METHOD_GUID)) {
+ 		huawei_wmi->pp_dev = NULL;
++		huawei_wmi->kbd_available = false;
+ 		huawei_wmi_debugfs_exit(&pdev->dev);
+ 		huawei_wmi_battery_exit(&pdev->dev);
+ 		huawei_wmi_fn_lock_exit(&pdev->dev);
+-- 
+2.56.1
+

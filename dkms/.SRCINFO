@@ -1,0 +1,24 @@
+pkgbase = huawei-wmi-honor-magicbook-dkms
+	pkgdesc = Patched huawei-wmi for HONOR MagicBook hotkeys: platform profile, keyboard backlight, touchpad and refresh keys
+	pkgver = 1.0.0
+	pkgrel = 1
+	url = https://github.com/dev-eber/honor-magicbook-linux
+	install = huawei-wmi-honor-magicbook-dkms.install
+	arch = x86_64
+	license = GPL-2.0-only
+	depends = dkms
+	depends = clang
+	depends = lld
+	optdepends = linux-cachyos-headers: headers for the CachyOS kernel
+	optdepends = linux-headers: headers for the Arch kernel
+	options = !strip
+	source = huawei-wmi.c
+	source = Makefile
+	source = build.sh
+	source = dkms.conf
+	sha256sums = 698de07f264506d712895d5791bf3fbe3715fb6232a1961a9cdcf1c6423e0d1c
+	sha256sums = 512c0e2b47a23d86be8e5efea7df6a98043bd6712448e58be80037476771ba42
+	sha256sums = f9cabee4f88b9808bae3dc1cc9f2c6d6c7f7bc3520bbbda94595dbce31f2413a
+	sha256sums = cef2b1daa770c3a4d8270312fecb5f6a864e4fb51447bf14fd376bc159e00a47
+
+pkgname = huawei-wmi-honor-magicbook-dkms

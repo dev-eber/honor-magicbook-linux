@@ -1,0 +1,51 @@
+From d7f7fd1c632b1806ff8e31879306cf9ca0a9f930 Mon Sep 17 00:00:00 2001
+From: Your Name <you@example.com>
+Date: Sun, 13 Dec 2026 08:11:53 +0300
+Subject: [PATCH 0/3] platform/x86: huawei-wmi: support HONOR MagicBook series hotkeys
+
+HONOR MagicBook laptops route a number of extra keys and firmware features
+through the Huawei/HONOR WMI interface, but the in-tree huawei-wmi driver does
+not handle all of them. This series fills the gaps that are shared by the
+MagicBook series (MagicBook Pro 14/16, X14/X16 Plus and the Pro DRB-P used for
+testing):
+
+1. Touchpad on/off keys, reported by the EC as 0x283/0x2a3, and the refresh
+   rate toggle 0x2a7.
+
+2. Platform profile support through the \STUB ACPI method and HWMI commands
+   0x0E04 (get) and 0x0F04 (set), including notifications for the Fn+P events
+   0x2a0/0x2a1/0x2a8 so power-profiles-daemon sees mode changes immediately.
+
+3. Keyboard backlight support through \GKBM (0x1306) and \SKBM (0x1406),
+   registered as a platform::kbd_backlight LED. Two event styles are handled:
+   models where the EC cycles the mode and reports it (0x2b1..0x2b4), and
+   models where the EC only reports the key press (0x2b5) and expects the OS
+   to switch the mode, which is what the DRB-P does.
+
+All new behaviour is gated at runtime (the \STUB method, a successful \GKBM
+read, or the specific event codes), so models without these features are not
+affected.
+
+The touchpad and refresh rate keys, and part of the keyboard backlight idea,
+overlap with the in-progress series from Denis Yakovlev for the MagicBook Pro
+16 (DRA-XX). I am happy to rebase on top of it or drop the duplicated patches,
+whichever the maintainers prefer; Denis is on Cc.
+
+Tested on HONOR MagicBook Pro DRB-P (DMI: HONOR / DRB-P, board DRB-P-PCB,
+BIOS 3.04), CachyOS, kernel 7.3.8: Fn+P switches the profile and
+power-profiles-daemon follows, Fn+Space cycles off/low/high and the LED
+reports the new brightness, camera, touchpad and Fn+R keys arrive in
+userspace.
+
+HONOR MagicBook series support (3):
+  platform/x86: huawei-wmi: add touchpad and refresh rate keys
+  platform/x86: huawei-wmi: add platform profile support
+  platform/x86: huawei-wmi: add keyboard backlight support
+
+ drivers/platform/x86/Kconfig      |   1 +
+ drivers/platform/x86/huawei-wmi.c | 267 ++++++++++++++++++++++++++++++
+ 2 files changed, 268 insertions(+)
+
+-- 
+2.56.1
+

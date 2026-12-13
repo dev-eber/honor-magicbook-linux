@@ -1,0 +1,25 @@
+_mymod=huawei-wmi-honor-magicbook
+_myver=1.0.0
+
+post_install() {
+	dkms add -m "$_mymod" -v "$_myver" 2>/dev/null || true
+	for k in /lib/modules/*; do
+		[ -d "$k/build" ] || continue
+		ver=${k##*/}
+		dkms build -m "$_mymod" -v "$_myver" -k "$ver" && \
+			dkms install -m "$_mymod" -v "$_myver" -k "$ver" --force
+	done
+	depmod -a
+}
+
+post_upgrade() {
+	post_install
+}
+
+pre_remove() {
+	dkms remove -m "$_mymod" -v "$_myver" --all || true
+}
+
+post_remove() {
+	depmod -a
+}
