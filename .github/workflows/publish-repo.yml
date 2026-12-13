@@ -32,6 +32,7 @@ jobs:
           cd repo/x86_64
           repo-add honor-magicbook.db.tar.gz ./*.pkg.tar.zst
           # GitHub Pages does not serve symlinks: ship real copies too
+          rm -f honor-magicbook.db honor-magicbook.files
           cp honor-magicbook.db.tar.gz honor-magicbook.db
           cp honor-magicbook.files.tar.gz honor-magicbook.files 2>/dev/null || true
 
