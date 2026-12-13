@@ -36,6 +36,27 @@ specific event codes), so other models are unaffected.
 
 ## Install (Arch / CachyOS)
 
+### Pacman repository (recommended)
+
+The repository is published to GitHub Pages and updated by CI on every push:
+
+```ini
+# /etc/pacman.conf
+[honor-magicbook]
+SigLevel = Optional TrustAll
+Server = https://dev-eber.github.io/honor-magicbook-linux/$arch
+```
+
+```sh
+sudo pacman -Sy
+sudo pacman -S honor-magicbook/huawei-wmi-honor-magicbook-dkms
+```
+
+`TrustAll` is required because the package database is not signed; HTTPS is the
+only transport protection. Updates come with the normal `pacman -Syu`.
+
+
+
 ### From a release package
 
 Download `huawei-wmi-honor-magicbook-dkms-*.pkg.tar.zst` from the
