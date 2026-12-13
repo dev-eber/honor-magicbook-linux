@@ -93,10 +93,25 @@ cat /sys/class/leds/platform::kbd_backlight/brightness   # 0..2, Fn+Space
 
 ## Secure Boot
 
-The DKMS-built module is unsigned. With Secure Boot enabled the kernel rejects
-it unless you sign it with a key enrolled in MOK (or db). The
-[dkms README](dkms/README.md) has the signing recipe; otherwise keep Secure
-Boot disabled.
+DKMS signs the module automatically with a generated MOK key
+(`/var/lib/dkms/mok.pub`). Signing alone is **not** enough: under
+`lockdown=integrity` the kernel only trusts keys in the `machine` keyring,
+which requires MOK enrollment **and** `mokutil --trust-mok-list` (and shim for
+MOK Manager). Keys enrolled with sbctl into the UEFI `db` are not used for
+modules, so CachyOS's default sbctl-based Secure Boot cannot load out-of-tree
+modules.
+
+Check the state and enroll where possible:
+
+```sh
+sudo pacman -S mokutil
+sudo huawei-wmi-secureboot            # status
+sudo huawei-wmi-secureboot --enroll   # shim-based systems only
+```
+
+Read [docs/secureboot.md](docs/secureboot.md) for the full picture and the
+available options (keep Secure Boot off, switch to shim, or build the driver
+in-tree via the upstream series).
 
 Do not install this package and a manual out-of-tree build at the same time —
 both own the `huawei-wmi` module.

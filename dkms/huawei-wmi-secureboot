@@ -1,0 +1,36 @@
+#!/bin/sh
+# Report Secure Boot / MOK state for the DKMS-built huawei-wmi module, and
+# enroll the DKMS MOK certificate when asked.
+CERT=/var/lib/dkms/mok.pub
+
+status() {
+	echo "Secure Boot: $(mokutil --sb-state 2>/dev/null | head -1 || echo 'unknown (mokutil missing)')"
+	echo "Lockdown:    $(cat /sys/kernel/security/lockdown 2>/dev/null || echo 'n/a')"
+	echo "DKMS cert:   $CERT $([ -f "$CERT" ] && echo present || echo missing)"
+	echo "Module:      $(modinfo -F signer huawei_wmi 2>/dev/null || echo 'not loaded')"
+	if [ -f "$CERT" ] && command -v mokutil >/dev/null 2>&1; then
+		echo "Enrolled:    $(mokutil --test-key "$CERT" 2>/dev/null | tail -1)"
+	fi
+	if ls /sys/firmware/efi/efivars/MokListTrustedRT-* >/dev/null 2>&1; then
+		echo "MokListTrustedRT: present"
+	else
+		echo "MokListTrustedRT: absent (MOK keys are not trusted for modules)"
+	fi
+}
+
+enroll() {
+	[ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
+	command -v mokutil >/dev/null 2>&1 || { echo "mokutil is missing: pacman -S mokutil" >&2; exit 1; }
+	[ -f "$CERT" ] || { echo "$CERT is missing: build the module first (dkms autoinstall)" >&2; exit 1; }
+	mokutil --import "$CERT" || exit 1
+	mokutil --trust-mok-list || true
+	echo
+	echo "Reboot and confirm both 'Enroll MOK' and 'Trust MOK list' in MOK Manager."
+	echo "MOK Manager is part of shim: without shim (e.g. CachyOS GRUB with"
+	echo "--disable-shim-lock) this enrollment cannot be completed."
+}
+
+case "${1:-}" in
+	--enroll) enroll ;;
+	*) status ;;
+esac

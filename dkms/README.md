@@ -41,23 +41,23 @@ powerprofilesctl
 
 ## Secure Boot
 
-The DKMS-built module is **not signed**. With Secure Boot enabled it will be
-rejected by the kernel unless you sign it with a key enrolled in MOK (or db),
-for example:
+DKMS signs the module with a generated MOK key on every build. That is not
+enough by itself: the kernel trusts module signatures only through the
+`machine` keyring, which needs MOK enrollment plus `mokutil --trust-mok-list`,
+and MOK Manager comes from shim. sbctl/db keys are not used for module
+verification.
+
+Check and enroll (shim systems):
 
 ```sh
-openssl req -new -x509 -newkey rsa:2048 -nodes -days 36500 \
-  -keyout /var/lib/huawei-wmi/mok.key -out /var/lib/huawei-wmi/mok.crt \
-  -subj "/CN=huawei-wmi DKMS/" -addext keyUsage=digitalSignature \
-  -addext extendedKeyUsage=codeSigning
-mokutil --import /var/lib/huawei-wmi/mok.crt
-# after reboot + Enroll MOK, sign every rebuilt module:
-/usr/lib/modules/$(uname -r)/build/scripts/sign-file sha512 \
-  /var/lib/huawei-wmi/mok.key /var/lib/huawei-wmi/mok.crt \
-  /usr/lib/modules/$(uname -r)/updates/dkms/huawei-wmi.ko
+sudo pacman -S mokutil
+sudo huawei-wmi-secureboot            # status
+sudo huawei-wmi-secureboot --enroll
 ```
 
-Otherwise keep Secure Boot disabled.
+Full explanation, including why CachyOS's default sbctl setup cannot load
+out-of-tree modules under Secure Boot, is in the repository's
+`docs/secureboot.md`.
 
 ## Conflicts
 
