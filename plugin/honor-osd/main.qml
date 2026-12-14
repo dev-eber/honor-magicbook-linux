@@ -66,7 +66,7 @@ Scope {
         id: perfWatcher
 
         running: true
-        command: ["bash", "-c", "while :; do v=$(< /sys/devices/platform/huawei-wmi/perf_mode 2>/dev/null) || v=$(< /sys/firmware/acpi/platform_profile 2>/dev/null); [ -n \"$v\" ] || v=x; echo \"$v\"; sleep 0.4; done"]
+        command: ["bash", "-c", "while :; do v=$(cat /sys/devices/platform/huawei-wmi/perf_mode 2>/dev/null) || v=$(cat /sys/firmware/acpi/platform_profile 2>/dev/null); [ -n \"$v\" ] || v=x; echo \"$v\"; sleep 0.4; done"]
 
         stdout: SplitParser {
             onRead: line => {
