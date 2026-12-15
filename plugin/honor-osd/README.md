@@ -43,16 +43,35 @@ purpose is to give the shell a native popout to render.
 ## Core hook
 
 Caelestia treats every open popout as a keyboard owner unless it is listed in
-`isDockPopout`. Without the hook the OSD steals the keyboard for two seconds
-and the previously focused window is dimmed by the `caelestia-opacity` KWin
-rule. Add one line to `modules/bar/popouts/Wrapper.qml`:
+`isDockPopout`. Without the hook the OSD takes the keyboard for its two
+seconds, the `caelestia-opacity` KWin rule dims the previously focused window,
+and the popout is closed while a fullscreen window is active.
 
-```qml
-readonly property bool isDockPopout: ... || currentName === "honor-osd" || currentIsContext
+A ready patch for Caelestia 2.8.0 is in [`docs/core-hook.patch`](docs/core-hook.patch).
+It adds one name to that list in `shell/modules/bar/popouts/Wrapper.qml`; it is
+the only core change the plugin needs.
+
+From a `caelestia-kde/caelestia` checkout:
+
+```sh
+git apply docs/core-hook.patch
 ```
 
-Details in `docs/core-hooks.md`. Re-apply after a shell update if it is
-overwritten.
+For a shell already installed into the configuration directory (the patch
+paths have an extra `shell/` prefix there):
+
+```sh
+patch -p2 -d ~/.config/quickshell/caelestia < docs/core-hook.patch
+```
+
+Then restart the shell:
+
+```sh
+systemctl --user restart caelestia-shell
+```
+
+Re-apply after a shell update if it is overwritten. More context is in
+[`docs/core-hooks.md`](docs/core-hooks.md).
 
 ## Verification
 

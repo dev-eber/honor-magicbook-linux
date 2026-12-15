@@ -128,8 +128,21 @@ duplicates.
 
 `plugin/honor-osd` is an OSD rendered through the shell's native bar popout.
 Copy it to `~/.config/caelestia/plugins/honor-osd`, restart the shell and apply
-the one-line core hook documented in `plugin/honor-osd/docs/core-hooks.md`.
-It includes 52 languages and a store-ready manifest.
+the one-line core hook. Ready patch: `plugin/honor-osd/docs/core-hook.patch`
+(also at `patches/caelestia-core-honor-osd.patch`, against
+`caelestia-kde/caelestia` 2.8.0).
+
+```sh
+# from a caelestia-kde/caelestia checkout
+git apply patches/caelestia-core-honor-osd.patch
+# or to an installed configuration
+patch -p2 -d ~/.config/quickshell/caelestia < plugin/honor-osd/docs/core-hook.patch
+```
+
+Without it the OSD still appears, but for its two seconds it takes the
+keyboard, the active window is dimmed by the `caelestia-opacity` KWin rule, and
+the popout is closed while a fullscreen window is focused. The plugin includes
+52 languages, screenshots and a store-ready manifest (schema validated).
 
 ## License
 

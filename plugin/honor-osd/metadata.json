@@ -4,6 +4,7 @@
   "description": "On-screen display for HONOR MagicBook performance modes (Fn+P), keyboard backlight, camera, touchpad and refresh-rate keys.",
   "version": "1.1.0",
   "type": "quickshell",
+  "category": "utilities",
   "ui": "main.qml",
   "icon": "laptop",
   "license": "MIT",
@@ -11,6 +12,13 @@
     "name": "dev-eber",
     "url": "https://github.com/dev-eber"
   },
+  "homepage": "https://github.com/dev-eber/honor-magicbook-linux",
+  "repository": "https://github.com/dev-eber/honor-magicbook-linux",
+  "capabilities": [
+    "process",
+    "files:read",
+    "bar"
+  ],
   "keywords": [
     "osd",
     "honor",
